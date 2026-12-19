@@ -117,3 +117,36 @@ def test_internal_errors_are_not_leaked(client, monkeypatch):
     assert r.status_code == 200
     assert r.json()["code"] == "ERROR"
     assert "hunter2" not in r.text
+
+
+@pytest.mark.parametrize("endpoint,extra", [
+    ("book_appointment", {"name": "Asha Rao", "appointment_type": "regular",
+                          "date": "2030-01-01", "time": "10:00:00"}),
+    ("my_appointments", {}),
+    ("cancel_appointment", {"appointment_id": 1}),
+    ("reschedule_appointment", {"appointment_id": 1, "date": "2030-01-02", "time": "11:00:00"}),
+])
+@pytest.mark.parametrize("bad_caller", ["{{user_identifier}}", "", "anonymous", "12345"])
+def test_unusable_caller_id_is_refused_before_touching_data(client, monkeypatch, endpoint, extra, bad_caller):
+    """If the platform does not fill the caller ID (e.g. an unresolved placeholder,
+    a withheld number, or a web test chat), nothing is booked, listed or changed."""
+    for name in ("create_appointment_in_db", "get_upcoming_appointments",
+                 "cancel_appointment_in_db", "update_appointment_in_db"):
+        monkeypatch.setattr(sarvam_tools.tools, name, FakeTool(AssertionError("must not be called")))
+
+    r = client.post(f"/api/sarvam/tools/{endpoint}", headers=AUTH,
+                    json={"caller_number": bad_caller, **extra})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["success"] is False
+    assert body["code"] == "CALLER_ID_MISSING"
+    assert body["message"]
+
+
+def test_lookups_that_need_no_caller_work_without_one(client, monkeypatch):
+    fake = FakeTool({"success": True, "code": "AVAILABLE_SLOTS", "payload": "Available slots: 10:00 AM"})
+    monkeypatch.setattr(sarvam_tools.tools, "get_available_slots_for_date", fake)
+    r = client.post("/api/sarvam/tools/available_slots", headers=AUTH, json={"date": "2030-01-01"})
+    assert r.status_code == 200
+    assert r.json()["success"] is True

@@ -88,6 +88,25 @@ def normalize_indian_mobile(raw: Optional[str]) -> str:
     return digits
 
 
+_E164 = re.compile(r"^\+[1-9]\d{9,14}$")
+
+CALLER_ID_MISSING = {
+    "success": False,
+    "code": "CALLER_ID_MISSING",
+    "message": (
+        "I could not identify the number you are calling from, so I cannot look up "
+        "or change appointments on this call. Please call from your registered mobile number."
+    ),
+}
+
+
+def caller_mobile(raw: Optional[str]) -> Optional[str]:
+    """The caller's number in E.164 form, or None when it is missing or unusable
+    (an unresolved template placeholder, a withheld number, a web test chat)."""
+    number = normalize_indian_mobile(raw)
+    return number if _E164.match(number) else None
+
+
 def _run(tool: Any, **kwargs: Any) -> dict:
     """
     Call an appointment tool function and shape its JSON-string result for the voice agent.
@@ -115,7 +134,7 @@ def _run(tool: Any, **kwargs: Any) -> dict:
 # ---------------------------------------------------------------------------
 
 class _CallContext(BaseModel):
-    caller_number: str = Field(..., description="Sarvam 'User Identifier' (caller's phone number)")
+    caller_number: Optional[str] = Field(None, description="Sarvam 'User Identifier' (caller's phone number)")
     interaction_id: Optional[str] = Field(None, description="Sarvam 'Interaction ID' (call id), for log correlation")
 
 
@@ -174,10 +193,13 @@ async def available_slots(req: AvailableSlotsRequest) -> dict:
 async def book_appointment(req: BookAppointmentRequest) -> dict:
     """Book an appointment for the caller (their phone number is the account key)."""
     logger.info("sarvam book_appointment interaction=%s", req.interaction_id)
+    mobile = caller_mobile(req.caller_number)
+    if mobile is None:
+        return dict(CALLER_ID_MISSING)
     return _run(
         tools.create_appointment_in_db,
         name=req.name,
-        mobile_number=normalize_indian_mobile(req.caller_number),
+        mobile_number=mobile,
         appointment_type=req.appointment_type,
         date=req.date,
         time=req.time,
@@ -188,10 +210,10 @@ async def book_appointment(req: BookAppointmentRequest) -> dict:
 @router.post("/my_appointments", dependencies=_deps)
 async def my_appointments(req: MyAppointmentsRequest) -> dict:
     """The caller's upcoming appointments."""
-    result = _run(
-        tools.get_upcoming_appointments,
-        mobile_number=normalize_indian_mobile(req.caller_number),
-    )
+    mobile = caller_mobile(req.caller_number)
+    if mobile is None:
+        return dict(CALLER_ID_MISSING)
+    result = _run(tools.get_upcoming_appointments, mobile_number=mobile)
     if result.get("success") and result.get("code") == "NO_APPOINTMENTS":
         result["message"] = "You have no upcoming appointments."
     elif result.get("success") and isinstance(result.get("payload"), list):
@@ -206,10 +228,13 @@ async def my_appointments(req: MyAppointmentsRequest) -> dict:
 async def reschedule_appointment(req: RescheduleRequest) -> dict:
     """Move one of the caller's appointments. Ownership is checked against the caller ID."""
     logger.info("sarvam reschedule interaction=%s appt=%s", req.interaction_id, req.appointment_id)
+    mobile = caller_mobile(req.caller_number)
+    if mobile is None:
+        return dict(CALLER_ID_MISSING)
     return _run(
         tools.update_appointment_in_db,
         appointment_id=req.appointment_id,
-        caller_mobile_number=normalize_indian_mobile(req.caller_number),
+        caller_mobile_number=mobile,
         date=req.date,
         time=req.time,
     )
@@ -219,9 +244,12 @@ async def reschedule_appointment(req: RescheduleRequest) -> dict:
 async def cancel_appointment(req: CancelRequest) -> dict:
     """Cancel one of the caller's appointments. Ownership is checked against the caller ID."""
     logger.info("sarvam cancel interaction=%s appt=%s", req.interaction_id, req.appointment_id)
+    mobile = caller_mobile(req.caller_number)
+    if mobile is None:
+        return dict(CALLER_ID_MISSING)
     return _run(
         tools.cancel_appointment_in_db,
         appointment_id=req.appointment_id,
         reason=req.reason,
-        caller_mobile_number=normalize_indian_mobile(req.caller_number),
+        caller_mobile_number=mobile,
     )
