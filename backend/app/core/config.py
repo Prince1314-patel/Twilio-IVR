@@ -29,6 +29,9 @@ class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     SARVAM_API_KEY: str = os.getenv("SARVAM_API_KEY", "")
     
+    # Sarvam Voice Agent tool API (shared bearer token the Sarvam agent sends)
+    SARVAM_TOOL_TOKEN: str = os.getenv("SARVAM_TOOL_TOKEN", "")
+
     # LiveKit Settings
     LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "ws://localhost:7880")
     LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "")

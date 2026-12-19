@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse
 from twilio.twiml.voice_response import VoiceResponse, Gather
 import uvicorn
 
-from app.apis import chat, voice, availability, appointments, metrics
+from app.apis import chat, voice, availability, appointments, metrics, sarvam_tools
 from app.core.config import settings
 from app.core.websocket_manager import WebSocketManager
 from app.core.logger_config import setup_logging, get_application_logger, get_error_logger
@@ -149,6 +149,7 @@ app.include_router(voice.router, prefix="/api/voice", tags=["voice"])
 app.include_router(availability.router, prefix="/api/availability", tags=["availability"])
 app.include_router(appointments.router, prefix="/api/appointments", tags=["appointments"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
+app.include_router(sarvam_tools.router, prefix="/api/sarvam/tools", tags=["sarvam"])
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
