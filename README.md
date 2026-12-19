@@ -1,128 +1,68 @@
-# Healthcare AI Voice Calling Agent
+# Healthcare Voice Agent — Appointment Backend
 
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
-[![LiveKit](https://img.shields.io/badge/LiveKit-Agents-brightgreen.svg)](https://livekit.io/)
-[![LangGraph](https://img.shields.io/badge/LangGraph-Agentic%20Workflows-orange.svg)](https://langchain-ai.github.io/langgraph/)
-[![Sarvam AI](https://img.shields.io/badge/Sarvam%20AI-Indian%20Languages-blue.svg)](https://www.sarvam.ai/)
+Phone appointment booking, rescheduling and cancellation, powered by
+[Sarvam Voice Agents](https://docs.sarvam.ai/voice-agents/overview) (Samvaad).
 
-This project is a high-performance **Healthcare AI Voice Assistant** designed to automate appointment management (booking, rescheduling, and cancellation). It leverages **LiveKit** for real-time voice orchestration, **LangGraph** for deterministic conversational logic, and **Sarvam AI** for specialized Indian language STT/TTS.
+Sarvam owns the phone number, speech-to-text, the LLM conversation and
+text-to-speech. This repository is the **hospital backend**: it holds the
+appointment database and the rules, and exposes them to the Sarvam agent as
+HTTPS tools.
 
----
+```
+Caller ──► Sarvam number ──► Sarvam agent (STT + LLM + TTS)
+                                  │  API tool: HTTPS POST + Bearer token
+                                  ▼
+                     /api/sarvam/tools/*   (this repo, FastAPI)
+                                  ▼
+                       appointment rules + PostgreSQL
+```
 
-## 🌟 Key Features
+## Tool endpoints
 
-*   **Real-Time Agentic Voice**: Low-latency, bi-directional voice interactions using LiveKit Agents.
-*   **Localized Language Excellence**: High-accuracy STT and natural TTS for Indian English and Hindi via Sarvam AI (Saaras & Bulbul models).
-*   **Deterministic Conversation Flows**: LangGraph-powered state machine ensures strict adherence to clinical protocols and business rules.
-*   **Transactional Safety**: Robust handling of appointment operations with backend verification to prevent hallucinations.
-*   **SIP Telephony Support**: Seamless integration with traditional phone lines via SIP trunking.
-*   **Multi-Modal**: Support for both Voice (LiveKit) and Chat (FastAPI/WebSocket) interfaces.
+All are `POST /api/sarvam/tools/<name>` with `Authorization: Bearer $SARVAM_TOOL_TOKEN`.
+`caller_number` must be mapped to Sarvam's **User Identifier** variable.
 
----
+| Tool | Purpose |
+|---|---|
+| `check_availability` | Is a date/time slot free? Suggests alternatives. |
+| `available_slots` | Free slots on a date. |
+| `book_appointment` | Book for the caller (their phone number is the account key). |
+| `my_appointments` | The caller's upcoming appointments. |
+| `reschedule_appointment` | Move one of the caller's appointments (ownership checked). |
+| `cancel_appointment` | Cancel one of the caller's appointments (ownership checked). |
 
-## 🏗️ Architecture
+Setup of the Sarvam side (tool definitions, prompt, phone number):
+[`docs/SARVAM_SETUP.md`](docs/SARVAM_SETUP.md).
 
-The system has transitioned from a legacy Twilio-centric model to a modular **LiveKit Agent** architecture:
+There are also plain REST routes for appointments and availability
+(`/api/appointments`, `/api/availability`); see `/docs` when the server runs.
 
-1.  **Orchestrator**: `agent_worker.py` (LiveKit Worker) listens for room events and manages `AgentSession`.
-2.  **Perception (STT)**: Sarvam AI streaming STT converts audio to text with Indian accent optimization.
-3.  **Brain (LLM/Graph)**: A LangGraph-based ReAct agent handles intent detection, slot filling, and tool execution.
-4.  **Synthesis (TTS)**: Sarvam AI Bulbul model generates empathetic, high-quality audio responses.
-5.  **Database**: Managed SQLite layer for consistent appointment tracking.
+## Run locally
 
----
-
-## 🛠️ Setup and Installation
-
-### 1. Prerequisites
-- Python 3.9+ 
-- LiveKit Cloud account (or self-hosted)
-- OpenAI / Groq API Keys
-- Sarvam AI API Key
-- Twilio Account (for SIP/Telephony)
-
-### 2. Installation
 ```bash
-git clone https://github.com/Inexture-Projects/voice_calling_ai_agent.git
-cd voice_calling_ai_agent/backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+cd backend
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env        # set DATABASE_URL and SARVAM_TOOL_TOKEN
+python -m app.database.init_db
+python -m uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-### 3. Environment Setup
-Configure your `.env` file based on `.env.example`:
-```env
-LIVEKIT_URL=wss://your-livekit-url.livekit.cloud
-LIVEKIT_API_KEY=your_key
-LIVEKIT_API_SECRET=your_secret
-SARVAM_API_KEY=your_sarvam_key
-OPENAI_API_KEY=your_openai_key
-```
+Generate the token with `openssl rand -hex 32`. If `SARVAM_TOOL_TOKEN` is
+empty the tool endpoints refuse every request.
 
----
+## Tests
 
-## 🚀 Running the Project
-
-### Starting the LiveKit Agent
-The agent worker must be running to handle voice calls or playground sessions.
-
-**Development (Auto-reload):**
 ```bash
 cd backend
-python -m app.livekit.agent_worker dev
+DATABASE_URL=sqlite:///./test.db python -m pytest tests/test_sarvam_tools.py
 ```
 
-**Production:**
-```bash
-cd backend
-python -m app.livekit.agent_worker start
-```
+The rest of `backend/tests` contains older tests, some of which already fail.
 
-### Starting the Backend API (For Chat/Dashboard)
-```bash
-cd backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
+## Layout
 
----
-
-## 🧪 Testing and Deployment
-
-### 1. SIP Participant Testing
-To test the agent via a real phone call using the SIP trunk, use the LiveKit CLI with the provided credentials:
-
-```bash
-lk sip participant create call.json \
-  --url wss://voice-calling-agent-1k8t5v8j.livekit.cloud \
-  --api-key APIE8uXibtphfRr \
-  --api-secret UUa22CfNgLwkDMYVydBeeUJa9Uc4b3WzyfXFRHcaIrnD
-```
-*(Note: Ensure `call.json` contains the correct `sip_trunk_id` and `sip_call_to` number.)*
-
-### 2. LiveKit Playground
-1. Generate a dev token: `python3 scripts/generate_dev_token.py`
-2. Open [LiveKit Agents Playground](https://agents-playground.livekit.io/).
-3. Connect using the generated URL and Token.
-
----
-
-## 📂 Project Structure
-
-- `backend/app/livekit/`: LiveKit worker and LangGraph adapters.
-- `backend/app/ai/graph/`: Deterministic agent graph and node logic.
-- `backend/app/database/`: SQL models and transactional tools.
-- `frontend/`: React monitoring dashboard.
-- `scripts/`: Development utilities.
-
----
-
-## 📜 Recent Architecture Changes
-- **LiveKit Migration**: Replaced legacy Twilio Media Stream WebSockets with LiveKit AgentSession for superior voice performance and simplified orchestration.
-- **Deterministic Routing**: Integrated LangGraph to eliminate LLM hallucinations during appointment booking.
-- **Sarvam Native Integration**: Optimized STT/TTS for Indian locales, reducing latency significantly.
-
----
-
-## 📄 License
-MIT License. See `LICENSE` for details.
+- `backend/app/apis/sarvam_tools.py`: Sarvam tool endpoints.
+- `backend/app/database/tools/appointment_tools.py`: validated appointment operations.
+- `backend/app/database/`: models, sessions, manager.
+- `backend/app/services/`: appointment and availability services.

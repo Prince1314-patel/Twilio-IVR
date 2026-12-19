@@ -69,31 +69,37 @@ def require_sarvam_token(authorization: Optional[str] = Header(default=None)) ->
 
 def normalize_indian_mobile(raw: Optional[str]) -> str:
     """
-    Reduce a telephony caller ID (``+919876543210``, ``09876543210``,
-    ``98765 43210`` ...) to the bare 10-digit form the backend stores.
-    Returns the input stripped of non-digits if it does not look Indian, so the
+    Turn a telephony caller ID into the E.164 form the backend stores
+    (``+919876543210``). Accepts ``+919876543210``, ``919876543210``,
+    ``09876543210``, ``98765 43210`` and similar. Anything that does not look
+    like an Indian number is returned with only separators removed, so the
     downstream validator rejects it with a clear message.
     """
-    digits = re.sub(r"\D", "", raw or "")
-    if len(digits) == 12 and digits.startswith("91"):
-        return digits[2:]
+    cleaned = re.sub(r"[\s\-().]", "", raw or "")
+    if cleaned.startswith("+"):
+        return cleaned
+    digits = re.sub(r"\D", "", cleaned)
+    if len(digits) == 10:
+        return "+91" + digits
     if len(digits) == 11 and digits.startswith("0"):
-        return digits[1:]
+        return "+91" + digits[1:]
+    if len(digits) == 12 and digits.startswith("91"):
+        return "+" + digits
     return digits
 
 
 def _run(tool: Any, **kwargs: Any) -> dict:
     """
-    Invoke a LangChain tool and shape its JSON-string result for the voice agent.
+    Call an appointment tool function and shape its JSON-string result for the voice agent.
 
     Adds a human-readable ``message`` (the tool's ``payload`` when it is text)
     so a Sarvam response template can simply say ``{{message}}``.
     """
     try:
-        raw = tool.invoke(kwargs)
+        raw = tool(**kwargs)
         data = json.loads(raw) if isinstance(raw, str) else dict(raw)
     except Exception:  # never leak internals to the caller
-        logger.exception("Sarvam tool %s failed", getattr(tool, "name", tool))
+        logger.exception("Sarvam tool %s failed", getattr(tool, "__name__", tool))
         return {
             "success": False,
             "code": "ERROR",

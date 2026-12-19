@@ -3,9 +3,8 @@ Database Tools Module
 ===================
 
 This module provides a high-level interface for database operations in the appointment system,
-implementing the Tool pattern for seamless integration with LangChain's agent framework.
-It wraps the DatabaseManager functionality in LangChain-compatible tools that can be
-directly used by AI agents.
+exposing plain functions that validate input and return JSON strings. They are
+called by the Sarvam voice-agent tool API (app/apis/sarvam_tools.py).
 
 Features:
 - Appointment availability checking
@@ -17,7 +16,6 @@ The module serves as a bridge between the AI agents and the database layer,
 ensuring type safety and proper error handling.
 
 Dependencies:
-    - langchain_core
     - app.database.manager (local module)
 
 Author: Advanced AI Systems Team
@@ -25,7 +23,6 @@ Last Modified: 2025-01-28
 """
 
 from app.database.manager import DatabaseManager
-from langchain_core.tools import tool
 import datetime
 import json
 from zoneinfo import ZoneInfo
@@ -215,7 +212,6 @@ def mask_mobile_number(mobile_number):
         return '*' * len(cleaned)
     return cleaned[:2] + '*' * (len(cleaned) - 4) + cleaned[-2:]
 
-@tool
 def check_appointment_availability(date: str, time: str) -> str:
     """
     Check if an appointment slot is available for the given date and time.
@@ -272,7 +268,6 @@ def check_appointment_availability(date: str, time: str) -> str:
         error_logger.error(f"Tool: check_appointment_availability | Exception: {str(e)}")
         return json.dumps({"success": False, "code": "ERROR", "payload": f"Error checking availability: {str(e)}"})
 
-@tool
 def create_appointment_in_db(name: str, mobile_number: str, appointment_type: str, 
                            date: str, time: str, notes: str = "") -> str:
     """
@@ -352,7 +347,6 @@ def create_appointment_in_db(name: str, mobile_number: str, appointment_type: st
         error_logger.error(f"Tool: create_appointment_in_db | Exception: {str(e)}")
         return json.dumps({"success": False, "code": "ERROR", "payload": f"Error creating appointment: {str(e)}"})
 
-@tool
 def get_available_slots_for_date(date: str) -> str:
     """
     Get all available appointment slots for a specific date.
@@ -393,7 +387,6 @@ def get_available_slots_for_date(date: str) -> str:
         error_logger.error(f"Tool: get_available_slots_for_date | Exception: {str(e)}")
         return json.dumps({"success": False, "code": "ERROR", "payload": f"Error getting available slots: {str(e)}"})
 
-@tool
 def update_appointment_in_db(appointment_id: int, caller_mobile_number: str = None, name: str = None, mobile_number: str = None, appointment_type: str = None, date: str = None, time: str = None, status: str = None, notes: str = None) -> str:
     """
     Update an existing appointment in the database. Only provided fields will be updated.
@@ -466,7 +459,6 @@ def update_appointment_in_db(appointment_id: int, caller_mobile_number: str = No
         error_logger.error(f"Tool: update_appointment_in_db | Exception: {str(e)}")
         return json.dumps({"success": False, "code": "ERROR", "payload": f"Error updating appointment: {str(e)}"})
 
-@tool
 def cancel_appointment_in_db(appointment_id: int, reason: str, caller_mobile_number: str = None) -> str:
     """
     Cancel (soft-delete) an appointment by setting its status to 'cancelled'.
@@ -495,7 +487,6 @@ def cancel_appointment_in_db(appointment_id: int, reason: str, caller_mobile_num
         error_logger.error(f"Tool: cancel_appointment_in_db | Exception: {str(e)}")
         return json.dumps({"success": False, "code": "ERROR", "payload": f"Error cancelling appointment: {str(e)}"})
 
-@tool
 def get_upcoming_appointments(mobile_number: str) -> str:
     """
     Get all upcoming appointments for a user based on their mobile number.

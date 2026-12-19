@@ -15,15 +15,15 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 class FakeTool:
-    """Stands in for a LangChain tool: records kwargs, returns a canned JSON string."""
+    """Stands in for a tool function: records kwargs, returns a canned JSON string."""
 
-    name = "fake"
+    __name__ = "fake"
 
     def __init__(self, result):
         self.result = result
         self.calls = []
 
-    def invoke(self, kwargs):
+    def __call__(self, **kwargs):
         self.calls.append(kwargs)
         if isinstance(self.result, Exception):
             raise self.result
@@ -55,10 +55,11 @@ def test_fails_closed_when_token_unconfigured(client, monkeypatch):
 
 
 @pytest.mark.parametrize("raw,expected", [
-    ("+919876543210", "9876543210"),
-    ("919876543210", "9876543210"),
-    ("09876543210", "9876543210"),
-    ("98765 43210", "9876543210"),
+    ("+919876543210", "+919876543210"),
+    ("919876543210", "+919876543210"),
+    ("09876543210", "+919876543210"),
+    ("98765 43210", "+919876543210"),
+    ("+91 98765-43210", "+919876543210"),
     ("", ""),
     (None, ""),
 ])
@@ -76,7 +77,7 @@ def test_book_uses_caller_id_as_mobile(client, monkeypatch):
     assert r.status_code == 200
     assert r.json()["success"] is True
     assert "ID: 7" in r.json()["message"]
-    assert fake.calls[0]["mobile_number"] == "9876543210"
+    assert fake.calls[0]["mobile_number"] == "+919876543210"
 
 
 def test_cancel_and_reschedule_pass_caller_for_ownership(client, monkeypatch):
@@ -88,13 +89,13 @@ def test_cancel_and_reschedule_pass_caller_for_ownership(client, monkeypatch):
     r = client.post("/api/sarvam/tools/cancel_appointment", headers=AUTH,
                     json={"caller_number": "+919876543210", "appointment_id": 5})
     assert r.status_code == 200 and r.json()["success"] is False
-    assert cancel.calls[0]["caller_mobile_number"] == "9876543210"
+    assert cancel.calls[0]["caller_mobile_number"] == "+919876543210"
 
     r = client.post("/api/sarvam/tools/reschedule_appointment", headers=AUTH,
                     json={"caller_number": "+919876543210", "appointment_id": 5,
                           "date": "2030-01-02", "time": "11:30:00"})
     assert r.json()["success"] is True
-    assert update.calls[0]["caller_mobile_number"] == "9876543210"
+    assert update.calls[0]["caller_mobile_number"] == "+919876543210"
 
 
 def test_my_appointments_message(client, monkeypatch):
