@@ -1,28 +1,10 @@
-# FastAPI and Web Framework
+# Runtime dependencies (deployed to Vercel). Test tools: requirements-dev.txt
 fastapi
 uvicorn[standard]
-python-multipart
-
-# Utilities
 python-dotenv
 tzdata
 pytz
-
-# HTTP Client
-requests
-httpx
-
-# Pydantic for Data Validation
 pydantic
-
-# Testing
-hypothesis
-pytest
-pytest-asyncio
-
-# Database
 sqlalchemy
 psycopg2-binary
-
-# Phone number validation
 phonenumbers

@@ -135,6 +135,9 @@ class LoggerConfig:
         """
         self.log_directory = Path(log_directory)
         self.environment = environment
+        # Serverless hosts (Vercel) have a read-only filesystem and collect
+        # stdout/stderr, so log there instead of to rotating files.
+        self.serverless = bool(os.getenv("VERCEL")) or os.getenv("LOG_TO_FILES", "true").lower() == "false"
         self.is_configured = False
         self.console_handler: Optional[logging.Handler] = None
         
@@ -146,7 +149,8 @@ class LoggerConfig:
         self.root_level = self._get_log_level_from_env("LOG_LEVEL_ROOT", "DEBUG" if environment == "development" else "INFO")
         
         # Ensure log directory exists
-        self._ensure_log_directory()
+        if not self.serverless:
+            self._ensure_log_directory()
     
     def _get_log_level_from_env(self, env_var: str, default: str = "INFO") -> int:
         """
@@ -202,11 +206,14 @@ class LoggerConfig:
         context_filter = ContextFilter()
         
         # Set up handlers
-        self._setup_file_handlers(json_formatter, pii_filter, error_filter, context_filter)
-        
-        # Set up console handler for development
-        if self.environment == "development":
-            self.console_handler = self._setup_console_handler(console_formatter, pii_filter, context_filter)
+        if self.serverless:
+            self.console_handler = self._setup_console_handler(json_formatter, pii_filter, context_filter)
+        else:
+            self._setup_file_handlers(json_formatter, pii_filter, error_filter, context_filter)
+
+            # Set up console handler for development
+            if self.environment == "development":
+                self.console_handler = self._setup_console_handler(console_formatter, pii_filter, context_filter)
         
         # Configure root logger
         root_logger = logging.getLogger()

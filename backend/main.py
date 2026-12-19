@@ -19,11 +19,13 @@ import time
 import uuid
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import text
 import uvicorn
 
 from app.apis import availability, appointments, sarvam_tools
 from app.core.config import settings
+from app.database.session import engine, ensure_schema
 from app.core.logger_config import setup_logging, get_application_logger, get_error_logger
 
 # Initialize logging system
@@ -179,6 +181,17 @@ async def health_check():
         "timestamp": time.time()
     }
 
+@app.get("/health/db")
+async def health_db():
+    """Check database connectivity. Returns 503 without error details on failure."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as e:
+        error_logger.error("Database health check failed", extra={'error_type': type(e).__name__})
+        return JSONResponse(status_code=503, content={"database": "unavailable"})
+    return {"database": "ok"}
+
 # Application startup event
 @app.on_event("startup")
 async def startup_event():
@@ -187,6 +200,14 @@ async def startup_event():
     
     Logs application startup and performs any necessary initialization.
     """
+    # Create missing tables so a fresh database (e.g. a new Neon branch) works.
+    # A database outage must not take the whole app down: log it and keep
+    # serving, so /health stays up and /health/db reports the problem.
+    try:
+        ensure_schema(engine)
+    except Exception as e:
+        error_logger.error("Schema bootstrap failed", extra={'error_type': type(e).__name__})
+
     logger.info("Healthcare AI Assistant API started successfully", extra={
         'environment': environment,
         'version': '2.0.0',
