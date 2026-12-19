@@ -1,61 +1,65 @@
-# Setting up the Sarvam voice agent
+# Sarvam voice agent setup
 
-Agents, tools and phone numbers are configured on the Sarvam platform
-(dashboard, or the Sarvam Voice Agents MCP server at
-`https://mcp.sarvam.ai/voice-agents`). This repo only needs to be reachable.
+The phone agent runs on Sarvam Voice Agents. It calls this backend over HTTPS
+to check slots and to book, reschedule or cancel appointments.
 
-## 1. Deploy the backend
+```
+Caller -> Sarvam number -> Sarvam agent "Hospital Appointment Line"
+                               | API tools (POST, Bearer token)
+                               v
+          https://hospital-voice-agent-api.vercel.app/api/sarvam/tools/<tool>
+                               v
+                     FastAPI (Vercel, bom1) -> Neon Postgres
+```
 
-- Public HTTPS URL (called `BASE_URL` below).
-- Set `SARVAM_TOOL_TOKEN` (`openssl rand -hex 32`) and `DATABASE_URL`.
-- If it sits behind a firewall, allow Sarvam's IPs: `4.213.167.70`, `35.154.84.150`.
+## Backend (Vercel)
 
-## 2. Create the API tools
+- Project: `hospital-voice-agent-api`, root directory `backend`, region `bom1`.
+- Env vars: `SARVAM_TOOL_TOKEN` (sensitive), `ENVIRONMENT=production`,
+  `DATABASE_URL` (set by the Neon integration).
+- Tables are created on startup. `postgres://` URLs are accepted.
+- Checks: `GET /health` (app) and `GET /health/db` (database, 503 if down).
+- Vercel Authentication covers preview deployments only. Production is public,
+  and every tool endpoint requires the bearer token (401 without it).
+- If a firewall sits in front, allow Sarvam's IPs: `4.213.167.70`, `35.154.84.150`.
 
-In the agent's Tools, add one **API tool** per row. Method `POST`, URL
-`BASE_URL/api/sarvam/tools/<name>`, auth **Bearer** with `SARVAM_TOOL_TOKEN`
-(entered through Sarvam's secure secret input, never typed into the tool).
-In the JSON body, type `@` to insert variables:
-`caller_number` = **User Identifier**, `interaction_id` = **Interaction ID**.
-Everything else is filled by the agent. Set **Max wait** to about 10 s.
-Response template for every tool: `{{message}}`.
+## Agent tools
 
-| Name | Body fields filled by the agent |
-|---|---|
-| `check_availability` | `date` (YYYY-MM-DD), `time` (HH:MM:SS) |
-| `available_slots` | `date` |
-| `book_appointment` | `name`, `appointment_type` (regular / emergency / followup), `date`, `time`, `notes` (symptoms, in English) |
-| `my_appointments` | none |
-| `reschedule_appointment` | `appointment_id`, `date`, `time` |
-| `cancel_appointment` | `appointment_id`, `reason` |
+All six are API tools, `POST BASE_URL/api/sarvam/tools/<name>`, 10 s timeout,
+response template `{{message}}`.
 
-Responses are always HTTP 200 with `success`, `code` and `message`. Only a bad or
-missing token returns 401 (or 503 if the token is not configured).
+| Tool | Filled by the agent | Needs caller ID |
+|---|---|---|
+| `available_slots` | `date` | no |
+| `check_availability` | `date`, `time` | no |
+| `book_appointment` | `name`, `appointment_type`, `date`, `time`, `notes` | yes |
+| `my_appointments` | none | yes |
+| `reschedule_appointment` | `appointment_id`, `date`, `time` | yes |
+| `cancel_appointment` | `appointment_id`, `reason` | yes |
 
-Never map `caller_number` to anything the caller can say out loud: the
-cancel/reschedule ownership check depends on it being the real caller ID.
+### Console steps (cannot be done through the MCP server)
 
-## 3. Prompt (starting point)
+For each tool, in the Sarvam console:
 
-> You are the appointment assistant for <Hospital>. Greet the caller, then help
-> them book, reschedule or cancel an appointment. Hours are 09:00–17:00 in
-> 30-minute slots. Say "let me check that" before calling a tool. Always call
-> `check_availability` before `book_appointment`. Before cancelling or
-> rescheduling, call `my_appointments`, confirm which appointment, then act.
-> Read back date, time and appointment ID before finishing. For emergencies,
-> tell the caller to go to the nearest emergency room.
+1. Auth: **Bearer**, credential **SARVAM_TOOL_TOKEN** (already in the secret store).
+2. Body: add `caller_number` = **@User Identifier** and `interaction_id` =
+   **@Interaction ID**. Required for the four tools marked "yes" above.
 
-## 4. Phone number and test
+Never map `caller_number` to anything the caller says. Cancel and reschedule
+check ownership against it. If it is missing or not a valid number, the backend
+answers `CALLER_ID_MISSING` and changes nothing.
 
-Deploy → Phone Numbers: rent a number from Sarvam or bring your own telephony,
-then create an **Inbound** deployment for the agent. Test in the "test agent"
-panel before calling the number.
+## Responses
 
-## Pricing (from Sarvam's docs, ₹, excl. GST)
+Always HTTP 200 with `success`, `code` and `message` (the agent speaks
+`message`). Only auth failures differ: 401 for a bad token, 503 if the server
+has no token configured.
 
-- Pay as you go ₹3.50 per minute (no minimum); Pro ₹3.25 (₹9,999/mo minimum);
-  Growth ₹3.15 (₹49,999); Business ₹3.00 (₹1,99,999).
-- Billed in 60-second pulses, rounded up. Unanswered/failed calls are free.
+## Pricing (Sarvam docs, ₹, excl. GST)
+
+- Pay as you go ₹3.50 per minute; Pro ₹3.25 (₹9,999/mo minimum); Growth ₹3.15
+  (₹49,999); Business ₹3.00 (₹1,99,999).
+- 60-second pulses, rounded up. Unanswered or failed calls are free.
 - Sarvam telephony ₹0.20 per 30 s; rented number ₹59 per 30 days; simulated
-  test run ₹2. Bringing your own provider: no Sarvam telephony charge.
+  test run ₹2.
 - Pay as you go limits: 4 concurrent calls, 20 call starts per minute.
